@@ -48,9 +48,10 @@ export const AcpRegistryIntegrity = Schema.Literals(["sha256", "registry"]);
 export type AcpRegistryIntegrity = typeof AcpRegistryIntegrity.Type;
 
 export const ACP_REGISTRY_MAX_AGENTS = 512;
+export const ACP_REGISTRY_SEARCH_QUERY_MAX_LENGTH = 120;
 
 export const AcpRegistrySearchInput = Schema.Struct({
-  query: TrimmedString.check(Schema.isMaxLength(120)),
+  query: TrimmedString.check(Schema.isMaxLength(ACP_REGISTRY_SEARCH_QUERY_MAX_LENGTH)),
   limit: Schema.optional(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: ACP_REGISTRY_MAX_AGENTS })),
   ),
@@ -154,16 +155,27 @@ export const AcpRegistrySession = Schema.Struct({
 });
 export type AcpRegistrySession = typeof AcpRegistrySession.Type;
 
+// ACP cursors are opaque; agents may encode the pages they already returned in them.
+export const ACP_REGISTRY_SESSION_CURSOR_MAX_LENGTH = 65_536;
+export const ACP_REGISTRY_LEGACY_SESSION_CURSOR_MAX_LENGTH = 2_048;
+const AcpRegistrySessionCursor = Schema.String.check(
+  Schema.isMaxLength(ACP_REGISTRY_SESSION_CURSOR_MAX_LENGTH),
+);
+
 export const AcpRegistryListSessionsInput = Schema.Struct({
   instanceId: ProviderInstanceId,
   projectId: ProjectId,
-  cursor: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2_048))),
+  cursor: Schema.optionalKey(AcpRegistrySessionCursor),
 });
 export type AcpRegistryListSessionsInput = typeof AcpRegistryListSessionsInput.Type;
 
 export const AcpRegistryListSessionsResult = Schema.Struct({
   sessions: Schema.Array(AcpRegistrySession).check(Schema.isMaxLength(256)),
-  nextCursor: Schema.NullOr(Schema.String.check(Schema.isMaxLength(2_048))),
+  // Clients built before `longNextCursor` reject a longer `nextCursor`, so it carries those instead.
+  nextCursor: Schema.NullOr(
+    Schema.String.check(Schema.isMaxLength(ACP_REGISTRY_LEGACY_SESSION_CURSOR_MAX_LENGTH)),
+  ),
+  longNextCursor: Schema.optionalKey(AcpRegistrySessionCursor),
   canLoad: Schema.Boolean,
   canResume: Schema.Boolean,
   canDelete: Schema.Boolean,
@@ -267,6 +279,8 @@ export const AcpRegistryProbeModel = Schema.Struct({
   id: AcpRegistryProbeText,
   name: AcpRegistryProbeText,
   description: AcpRegistryProbeDescription,
+  // The reasoning control the agent advertises for this model; null when it has none.
+  reasoningEffort: Schema.optionalKey(Schema.NullOr(ProviderOptionDescriptor)),
 });
 export type AcpRegistryProbeModel = typeof AcpRegistryProbeModel.Type;
 
@@ -275,6 +289,7 @@ export const AcpRegistryProbeResult = Schema.Struct({
   // `ready` requires a disposable ACP session/new probe, not passive auth detection.
   ready: Schema.Literal(true),
   icon: Schema.NullOr(AcpRegistryUrl),
+  agentVersion: Schema.optionalKey(AcpRegistryProbeText),
   authMethods: Schema.Array(AcpRegistryProbeAuthMethod).check(Schema.isMaxLength(32)),
   models: Schema.Array(AcpRegistryProbeModel).check(Schema.isMaxLength(256)),
   currentModelId: Schema.NullOr(AcpRegistryProbeText),
